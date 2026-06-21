@@ -1,0 +1,197 @@
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+// User roles: "CUSTOMER", "RESTAURANT", "DELIVERY", "ADMIN"
+// OrderStatus: "PENDING", "ACCEPTED", "PREPARING", "OUT_FOR_DELIVERY", "DELIVERED", "CANCELLED"
+// PaymentMethod: "COD", "STRIPE", "RAZORPAY"
+// PaymentStatus: "PENDING", "COMPLETED", "FAILED"
+// KycStatus: "PENDING", "APPROVED", "REJECTED"
+
+model User {
+  id             String    @id @default(uuid())
+  email          String    @unique
+  passwordHash   String
+  name           String
+  phone          String?
+  role           String    @default("CUSTOMER")
+  isActive       Boolean   @default(true)
+  referralCode   String    @unique
+  referredBy     String?
+  loyaltyPoints  Int       @default(0)
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  // Relations
+  addresses      Address[]
+  orders         Order[]           @relation("CustomerOrders")
+  restaurants    Restaurant[]      @relation("RestaurantOwner")
+  deliveryOrders Order[]           @relation("DeliveryPartnerOrders")
+  kycDetails     DeliveryKyc?
+  locations      DeliveryLocation[]
+  reviews        Review[]
+  earnings       Earnings[]
+}
+
+model Address {
+  id          String   @id @default(uuid())
+  userId      String
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title       String   // "Home", "Work", "Other"
+  street      String
+  city        String
+  state       String
+  postalCode  String
+  latitude    Float
+  longitude   Float
+  createdAt   DateTime @default(now())
+  orders      Order[]
+}
+
+model Restaurant {
+  id             String     @id @default(uuid())
+  ownerId        String
+  owner          User       @relation("RestaurantOwner", fields: [ownerId], references: [id])
+  name           String
+  description    String
+  address        String
+  city           String
+  logoUrl        String?
+  bannerUrl      String?
+  cuisineTypes   String     // Store JSON array as string or comma-separated list for SQLite e.g. "Italian, Pizza"
+  isVeg          Boolean    @default(false)
+  isNonVeg       Boolean    @default(true)
+  rating         Float      @default(0.0)
+  ratingCount    Int        @default(0)
+  deliveryTimeEst Int       @default(30)
+  deliveryFeeBase Float     @default(40.0)
+  distanceEst    Float      @default(1.5)
+  isActive       Boolean    @default(true)
+  commissionRate Float      @default(10.0)
+  createdAt      DateTime   @default(now())
+  updatedAt      DateTime   @updatedAt
+
+  menuItems      MenuItem[]
+  orders         Order[]
+  reviews        Review[]
+}
+
+model MenuItem {
+  id           String     @id @default(uuid())
+  restaurantId String
+  restaurant   Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  name         String
+  description  String
+  price        Float
+  imageUrl     String?
+  category     String     // "Starters", "Mains", "Desserts", "Beverages"
+  isVeg        Boolean    @default(true)
+  isAvailable  Boolean    @default(true)
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+  orderItems   OrderItem[]
+}
+
+model Coupon {
+  id            String    @id @default(uuid())
+  code          String    @unique
+  discountType  String    // "PERCENTAGE" or "FIXED"
+  discountValue Float
+  minOrderValue Float     @default(0.0)
+  maxDiscount   Float?
+  activeUntil   DateTime
+  isActive      Boolean   @default(true)
+  orders        Order[]
+}
+
+model Order {
+  id                String        @id @default(uuid())
+  customerId        String
+  customer          User          @relation("CustomerOrders", fields: [customerId], references: [id])
+  restaurantId      String
+  restaurant        Restaurant    @relation(fields: [restaurantId], references: [id])
+  deliveryPartnerId String?
+  deliveryPartner   User?         @relation("DeliveryPartnerOrders", fields: [deliveryPartnerId], references: [id])
+  status            String        @default("PENDING")
+  totalAmount       Float
+  discountAmount    Float         @default(0.0)
+  deliveryFee       Float         @default(0.0)
+  finalAmount       Float
+  addressId         String
+  address           Address       @relation(fields: [addressId], references: [id])
+  paymentMethod     String        @default("COD")
+  paymentStatus     String        @default("PENDING")
+  couponId          String?
+  coupon            Coupon?       @relation(fields: [couponId], references: [id])
+  etaMinutes        Int           @default(30)
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+
+  orderItems        OrderItem[]
+  reviews           Review[]
+  earnings          Earnings[]
+}
+
+model OrderItem {
+  id         String   @id @default(uuid())
+  orderId    String
+  order      Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  menuItemId String
+  menuItem   MenuItem @relation(fields: [menuItemId], references: [id])
+  name       String
+  price      Float
+  quantity   Int
+}
+
+model Review {
+  id             String     @id @default(uuid())
+  orderId        String
+  order          Order      @relation(fields: [orderId], references: [id])
+  customerId     String
+  customer       User       @relation(fields: [customerId], references: [id])
+  restaurantId   String
+  restaurant     Restaurant @relation(fields: [restaurantId], references: [id])
+  foodRating     Int
+  deliveryRating Int
+  comment        String?
+  createdAt      DateTime   @default(now())
+}
+
+model DeliveryKyc {
+  id                String    @id @default(uuid())
+  deliveryPartnerId String    @unique
+  deliveryPartner   User      @relation(fields: [deliveryPartnerId], references: [id], onDelete: Cascade)
+  documentType      String    // "DRIVING_LICENSE", "AADHAAR", "PAN"
+  documentNumber    String
+  documentUrl       String
+  status            String    @default("PENDING")
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+}
+
+model DeliveryLocation {
+  id                String   @id @default(uuid())
+  deliveryPartnerId String
+  deliveryPartner   User     @relation(fields: [deliveryPartnerId], references: [id], onDelete: Cascade)
+  latitude          Float
+  longitude         Float
+  isOnline          Boolean  @default(false)
+  updatedAt         DateTime @updatedAt
+}
+
+model Earnings {
+  id         String   @id @default(uuid())
+  userId     String   
+  user       User     @relation(fields: [userId], references: [id])
+  orderId    String
+  order      Order    @relation(fields: [orderId], references: [id])
+  amount     Float    
+  commission Float    
+  netAmount  Float    
+  createdAt  DateTime @default(now())
+}
